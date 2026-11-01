@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GroupGrid — Random student groups, balanced and fair</title>
+<meta name="description" content="A free random group maker for teachers: balanced groups, keep-apart rules for students who shouldn't be together, and drag-to-fix. No sign-up, works offline.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧩</text></svg>">
+<style>
+  :root{
+    --wine:#682d40; --wine-dark:#4e2130; --gold:#d4a94e; --teal:#2e7d74;
+    --paper:#faf6ef; --ink:#2b2320; --muted:#8a7a72; --card:#ffffff;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{
+    font-family:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
+    background:var(--paper); color:var(--ink);
+    min-height:100vh; display:flex; flex-direction:column; align-items:center;
+    padding:20px 16px 28px;
+  }
+  header{text-align:center}
+  header h1{font-size:clamp(22px,3.4vw,32px);color:var(--wine)}
+  header h1 span{color:var(--gold)}
+  header p{color:var(--muted);font-size:clamp(12px,1.7vw,15px);margin-top:2px}
+  main{width:100%;max-width:1080px;flex:1}
+  .layout{display:grid;grid-template-columns:380px 1fr;gap:16px;margin-top:18px;align-items:start}
+  @media (max-width:860px){.layout{grid-template-columns:1fr}}
+  .panel{background:var(--card);border:2px solid #eee0cd;border-radius:20px;padding:18px}
+  .panel h2{font-size:16px;color:var(--wine);margin-bottom:8px}
+  .panel p.hint{font-size:13px;color:var(--muted);margin-bottom:8px}
+  .panel textarea{
+    width:100%;font:inherit;font-size:15px;padding:12px;border-radius:14px;
+    border:2px solid #ddd0c2;background:#fffdf9;color:var(--ink);resize:vertical;
+  }
+  .panel textarea:focus,.panel input:focus,.panel select:focus{outline:none;border-color:var(--gold)}
+  #namesInput{min-height:180px}
+  #apartInput{min-height:64px}
+  .panel .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+  .panel select,.panel input[type=text],.panel input[type=number]{
+    font:inherit;padding:10px 12px;border-radius:12px;border:2px solid #ddd0c2;background:#fff;color:var(--ink);
+  }
+  .panel input[type=number]{width:80px;text-align:center}
+  .panel button{
+    font:inherit;cursor:pointer;border-radius:999px;border:2px solid var(--wine);
+    background:var(--card);color:var(--wine);font-weight:600;padding:10px 18px;font-size:15px;
+    min-height:44px;transition:all .15s ease;
+  }
+  .panel button:hover{background:var(--wine);color:#fff}
+  #makeBtn{background:var(--wine);color:#fff;font-size:17px;padding:13px 26px;width:100%;margin-top:14px}
+  #makeBtn:hover{background:var(--wine-dark)}
+  .seg{display:flex;border:2px solid #ddd0c2;border-radius:999px;overflow:hidden}
+  .seg button{border:none;border-radius:0;flex:1;padding:9px 10px;background:#fff;color:var(--muted)}
+  .seg button.active{background:var(--wine);color:#fff}
+  .seg button:hover{background:#f1e7da;color:var(--wine)}
+  .seg button.active:hover{background:var(--wine);color:#fff}
+  #warn{display:none;background:#fdf0ec;border:1.5px solid #eec5b8;color:#9c4a38;border-radius:12px;padding:10px 12px;font-size:13.5px;margin-top:12px}
+  .groups-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+  .groups-head .tools{display:flex;gap:8px}
+  .groups-head button{
+    font:inherit;cursor:pointer;border-radius:999px;border:2px solid var(--wine);
+    background:var(--card);color:var(--wine);font-weight:600;padding:8px 16px;font-size:14px;min-height:40px;
+  }
+  .groups-head button:hover{background:var(--wine);color:#fff}
+  #groups{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-top:12px}
+  .group{border-radius:16px;padding:14px;min-height:120px;border:2px solid #eee0cd;background:#fffdf9;transition:border-color .15s}
+  .group.dragover{border-color:var(--gold);background:#fdf6e3}
+  .group h3{font-size:15px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+  .group h3 .count{font-size:12px;color:var(--muted);font-weight:600}
+  .member{
+    display:inline-block;background:#f4ead9;border:1.5px solid #e2d2b8;color:#5d4c3a;border-radius:999px;
+    padding:6px 12px;font-size:14.5px;font-weight:600;margin:0 6px 7px 0;cursor:grab;user-select:none;
+  }
+  .member:active{cursor:grabbing}
+  .member.dragging{opacity:.45}
+  .group .empty{color:#c0b1a2;font-size:13.5px}
+  .palette-0 h3{color:#682d40}.palette-1 h3{color:#2e7d74}.palette-2 h3{color:#b07d2b}
+  .palette-3 h3{color:#4a6fa5}.palette-4 h3{color:#7d5ba6}.palette-5 h3{color:#3d8b6d}
+  footer{margin-top:22px;text-align:center;font-size:13px;color:var(--muted)}
+  footer a{color:var(--wine);font-weight:600;text-decoration:none}
+  footer a:hover{text-decoration:underline}
+  @media print{
+    .panel.controls-panel,.groups-head .tools,footer{display:none!important}
+    .layout{grid-template-columns:1fr}
+    body{background:#fff}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Group<span>Grid</span></h1>
+  <p>Random student groups — balanced sizes, keep-apart rules, drag to fix</p>
+</header>
+
+<main>
+  <div class="layout">
+    <section class="panel controls-panel">
+      <h2>📋 Class list</h2>
+      <p class="hint">One name per line. Saved automatically in this browser.</p>
+      <textarea id="namesInput" placeholder="Amara&#10;Ben&#10;Chanya&#10;David&#10;…"></textarea>
+      <div class="row">
+        <input type="text" id="listName" placeholder="List name (e.g. Year 5A)" size="16">
+        <button id="saveListBtn">Save list</button>
+        <select id="savedLists"><option value="">Saved lists…</option></select>
+        <button id="loadListBtn">Load</button>
+      </div>
+      <div class="row">
+        <button id="sampleBtn">Try a sample class</button>
+        <button id="clearBtn">Clear</button>
+      </div>
+
+      <h2 style="margin-top:20px">⚙️ Grouping</h2>
+      <div class="seg" role="group" aria-label="Grouping mode">
+        <button id="modeGroups" class="active">Number of groups</button>
+        <button id="modeSize">Students per group</button>
+      </div>
+      <div class="row">
+        <label id="countLabel" for="countInput" style="font-weight:600;color:var(--muted);font-size:14px">Groups:</label>
+        <input type="number" id="countInput" min="1" max="20" value="4">
+        <label style="font-weight:600;color:var(--muted);font-size:14px"><input type="checkbox" id="teamNames" checked style="accent-color:var(--wine);width:16px;height:16px;vertical-align:-2px"> Fun team names</label>
+      </div>
+
+      <h2 style="margin-top:20px">🚧 Keep apart <span style="color:var(--muted);font-size:12.5px">(optional)</span></h2>
+      <p class="hint">Pairs who should NOT be in the same group — one pair per line, names separated by + or a comma. Matching is by exact name from your list.</p>
+      <textarea id="apartInput" placeholder="Ben + Jay&#10;Mali, Ploy"></textarea>
+
+      <button id="makeBtn">🧩 Make groups</button>
+      <div id="warn"></div>
+    </section>
+
+    <section class="panel">
+      <div class="groups-head">
+        <h2 style="margin:0">👥 Your groups</h2>
+        <div class="tools">
+          <button id="reshuffleBtn">🔀 Reshuffle</button>
+          <button id="printBtn">🖨️ Print</button>
+          <button id="fullBtn">⛶ Fullscreen</button>
+        </div>
+      </div>
+      <p class="hint" id="groupsHint">Press “Make groups” and they will appear here. Then drag any name to another group to fine-tune.</p>
+      <div id="groups"></div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  Made for teachers by <a href="https://rayjoshuaa-portfolio.pages.dev" target="_blank" rel="noopener">Ray Joshua</a> · Free forever · No sign-up · Works offline
+</footer>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  var namesEl = $('namesInput'), apartEl = $('apartInput'), groupsEl = $('groups');
+  var mode = 'groups'; // or 'size'
+  var groups = [];
+  var TEAM_NAMES = ['Red Pandas','Blue Whales','Golden Eagles','Green Turtles','Purple Owls','Silver Foxes','Orange Tigers','Coral Reef','Amber Ants','Jade Dragons','Ruby Robins','Topaz Turtles','Ivory Elephants','Copper Cobras','Pearl Penguins','Bronze Bears','Mint Monkeys','Sky Sharks','Rose Rhinos','Lime Lemurs'];
+
+  function parseNames(text){
+    var seen = {}, out = [];
+    (text||'').split(/\r?\n/).forEach(function(line){
+      var n = line.trim();
+      if(n && !seen[n.toLowerCase()]){ seen[n.toLowerCase()] = 1; out.push(n); }
+    });
+    return out;
+  }
+  function parseApart(names){
+    var valid = {};
+    names.forEach(function(n){ valid[n.toLowerCase()] = n; });
+    var pairs = [];
+    apartEl.value.split(/\r?\n/).forEach(function(line){
+      var parts = line.split(/[+,]/).map(function(s){ return s.trim().toLowerCase(); }).filter(Boolean);
+      if(parts.length >= 2 && valid[parts[0]] && valid[parts[1]]){
+        pairs.push([valid[parts[0]], valid[parts[1]]]);
+      }
+    });
+    return pairs;
+  }
+  function shuffle(a){
+    a = a.slice();
+    for(var i = a.length - 1; i > 0; i--){
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+  function conflicts(member, group, pairs){
+    var c = 0;
+    pairs.forEach(function(p){
+      if(p[0] === member && group.indexOf(p[1]) !== -1) c++;
+      if(p[1] === member && group.indexOf(p[0]) !== -1) c++;
+    });
+    return c;
+  }
+  function makeGroups(){
+    var names = parseNames(namesEl.value);
+    var warn = $('warn');
+    warn.style.display = 'none'; warn.textContent = '';
+    if(names.length < 2){
+      warn.style.display = 'block';
+      warn.textContent = 'Add at least 2 names to your class list first.';
+      namesEl.focus();
+      return;
+    }
+    var count = Math.max(1, parseInt($('countInput').value || '4', 10));
+    var gcount;
+    if(mode === 'groups'){
+      gcount = Math.min(count, names.length);
+    } else {
+      gcount = Math.max(1, Math.ceil(names.length / count));
+    }
+    var pairs = parseApart(names);
+    var constrained = {};
+    pairs.forEach(function(p){ constrained[p[0]] = 1; constrained[p[1]] = 1; });
+    var ordered = shuffle(names.filter(function(n){ return constrained[n]; }))
+      .concat(shuffle(names.filter(function(n){ return !constrained[n]; })));
+    var result = [], i;
+    for(i = 0; i < gcount; i++) result.push([]);
+    var violations = 0;
+    ordered.forEach(function(student){
+      var best = -1, bestScore = null;
+      // try groups in random order among the smallest, respecting constraints
+      var candidates = result.map(function(g, idx){ return idx; });
+      candidates.sort(function(a, b){ return result[a].length - result[b].length; });
+      for(var k = 0; k < candidates.length; k++){
+        var idx = candidates[k];
+        var c = conflicts(student, result[idx], pairs);
+        var score = c * 1000 + result[idx].length;
+        if(bestScore === null || score < bestScore){ bestScore = score; best = idx; }
+        if(c === 0 && result[idx].length <= Math.ceil(names.length / gcount)) { best = idx; break; }
+      }
+      if(conflicts(student, result[best], pairs) > 0) violations += conflicts(student, result[best], pairs);
+      result[best].push(student);
+    });
+    groups = result;
+    if(violations > 0){
+      warn.style.display = 'block';
+      warn.textContent = 'Heads up: ' + violations + ' keep-apart pair(s) could not be fully separated with this many groups. Try fewer groups, or drag names to fix by hand.';
+    }
+    renderGroups();
+    saveDraft();
+  }
+  function renderGroups(){
+    groupsEl.innerHTML = '';
+    $('groupsHint').style.display = groups.length ? 'none' : 'block';
+    var useNames = $('teamNames').checked;
+    groups.forEach(function(members, gi){
+      var card = document.createElement('div');
+      card.className = 'group palette-' + (gi % 6);
+      card.dataset.index = gi;
+      var title = useNames ? TEAM_NAMES[gi % TEAM_NAMES.length] : 'Group ' + (gi + 1);
+      var h = document.createElement('h3');
+      h.innerHTML = '';
+      var nameSpan = document.createElement('span'); nameSpan.textContent = title;
+      var countSpan = document.createElement('span'); countSpan.className = 'count';
+      countSpan.textContent = members.length + (members.length === 1 ? ' student' : ' students');
+      h.appendChild(nameSpan); h.appendChild(countSpan);
+      card.appendChild(h);
+      if(members.length === 0){
+        var e = document.createElement('span'); e.className = 'empty'; e.textContent = 'Drop names here';
+        card.appendChild(e);
+      }
+      members.forEach(function(m){
+        var chip = document.createElement('span');
+        chip.className = 'member'; chip.textContent = m; chip.draggable = true;
+        chip.dataset.name = m;
+        chip.addEventListener('dragstart', function(ev){
+          ev.dataTransfer.setData('text/plain', m);
+          chip.classList.add('dragging');
+        });
+        chip.addEventListener('dragend', function(){ chip.classList.remove('dragging'); });
+        card.appendChild(chip);
+      });
+      card.addEventListener('dragover', function(ev){ ev.preventDefault(); card.classList.add('dragover'); });
+      card.addEventListener('dragleave', function(){ card.classList.remove('dragover'); });
+      card.addEventListener('drop', function(ev){
+        ev.preventDefault(); card.classList.remove('dragover');
+        var name = ev.dataTransfer.getData('text/plain');
+        moveMember(name, gi);
+      });
+      groupsEl.appendChild(card);
+    });
+  }
+  function moveMember(name, toIdx){
+    for(var i = 0; i < groups.length; i++){
+      var j = groups[i].indexOf(name);
+      if(j !== -1){ groups[i].splice(j, 1); break; }
+    }
+    if(groups[toIdx]) groups[toIdx].push(name);
+    renderGroups(); saveDraft();
+  }
+  function saveDraft(){
+    try{
+      localStorage.setItem('groupgrid_draft', namesEl.value);
+      localStorage.setItem('groupgrid_apart', apartEl.value);
+    }catch(e){}
+  }
+  function setMode(m){
+    mode = m;
+    $('modeGroups').classList.toggle('active', m === 'groups');
+    $('modeSize').classList.toggle('active', m === 'size');
+    $('countLabel').textContent = m === 'groups' ? 'Groups:' : 'Per group:';
+  }
+  $('modeGroups').addEventListener('click', function(){ setMode('groups'); });
+  $('modeSize').addEventListener('click', function(){ setMode('size'); });
+  $('makeBtn').addEventListener('click', makeGroups);
+  $('reshuffleBtn').addEventListener('click', makeGroups);
+  $('printBtn').addEventListener('click', function(){ window.print(); });
+  $('fullBtn').addEventListener('click', function(){
+    if(document.fullscreenElement) document.exitFullscreen();
+    else if(document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+  });
+  $('teamNames').addEventListener('change', renderGroups);
+  namesEl.addEventListener('input', saveDraft);
+  apartEl.addEventListener('input', saveDraft);
+  $('clearBtn').addEventListener('click', function(){
+    namesEl.value = ''; groups = []; renderGroups(); saveDraft();
+  });
+  $('sampleBtn').addEventListener('click', function(){
+    namesEl.value = ['Amara','Ben','Chanya','David','Emma','Felix','Grace','Hugo','Ink','Jay','Kanya','Leo','Mali','Nina','Oscar','Ploy','Ruth','Somsak','Tara','Victor'].join('\n');
+    saveDraft(); makeGroups();
+  });
+  function refreshSaved(){
+    var sel = $('savedLists');
+    sel.innerHTML = '<option value="">Saved lists…</option>';
+    try{
+      var all = JSON.parse(localStorage.getItem('groupgrid_lists') || '{}');
+      Object.keys(all).forEach(function(k){
+        var o = document.createElement('option'); o.value = k; o.textContent = k;
+        sel.appendChild(o);
+      });
+    }catch(e){}
+  }
+  $('saveListBtn').addEventListener('click', function(){
+    var name = $('listName').value.trim();
+    if(!name){ $('listName').focus(); return; }
+    if(parseNames(namesEl.value).length === 0){ namesEl.focus(); return; }
+    try{
+      var all = JSON.parse(localStorage.getItem('groupgrid_lists') || '{}');
+      all[name] = namesEl.value;
+      localStorage.setItem('groupgrid_lists', JSON.stringify(all));
+    }catch(e){}
+    refreshSaved(); $('savedLists').value = name;
+  });
+  $('loadListBtn').addEventListener('click', function(){
+    var name = $('savedLists').value;
+    if(!name) return;
+    try{
+      var all = JSON.parse(localStorage.getItem('groupgrid_lists') || '{}');
+      if(all[name] != null){ namesEl.value = all[name]; $('listName').value = name; saveDraft(); }
+    }catch(e){}
+  });
+  try{
+    var d = localStorage.getItem('groupgrid_draft');
+    if(d) namesEl.value = d;
+    var a = localStorage.getItem('groupgrid_apart');
+    if(a) apartEl.value = a;
+  }catch(e){}
+  refreshSaved();
+  renderGroups();
+})();
+</script>
+</body>
+</html>
