@@ -1,0 +1,22 @@
+# Changelog
+
+## v1.0.0 — first release
+
+- GroupGrid joins the Teacher Tools family: a random group maker built
+  only from shadcn/ui components, in the design language of ClassTimer+
+  v2.1.5 and FairPick (rows layout, page scrolls naturally).
+- Paste a class list (one name per line) and split it two ways: a number
+  of groups, or a number of students per group. Group sizes are always
+  balanced — they never differ by more than one — and a live plan line
+  shows the split before you make the groups.
+- Keep-apart pairs ("Ben + Jay" or "Ben, Jay", one per line) are kept
+  out of the same group whenever possible: the app re-deals up to 200
+  times and keeps the attempt with the fewest clashes. If a pair still
+  cannot be separated, the groups are shown anyway and the feedback line
+  names the pair — nothing fails silently. Keep-apart names that are not
+  on the class list are ignored and named in the feedback too.
+- Fun team names (Red Pandas, Blue Whales…) or plain Group 1, 2, 3…
+- Reshuffle for a new mix; Print groups prints only the groups section.
+- Saved lists are session-only (erased on reload); the typed class list
+  autosaves in the browser under `groupgrid_draft`. No sign-up, and no
+  student data ever leaves the browser.
