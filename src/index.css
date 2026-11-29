@@ -147,10 +147,20 @@
   }
 }
 
-/* Print: the groups section prints on a plain white page (everything
-   else is hidden with Tailwind print: variants in App.tsx). */
+/* Print: the screen app is hidden (print:hidden on its root in
+   App.tsx) and a dedicated print-only document — a formal full-page
+   "Class Groups" sheet — is printed instead. The @page margin gives
+   the sheet its page margins, and print-color-adjust keeps the group
+   header shading on paper. */
 @media print {
+  @page {
+    margin: 18mm;
+  }
   body {
     background: #fff;
+  }
+  .print-doc {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }
