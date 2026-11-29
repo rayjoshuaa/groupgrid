@@ -1,0 +1,863 @@
+import { useEffect, useMemo, useRef, useState } from "react"
+import { Info, Maximize, Printer, Shuffle, Users } from "lucide-react"
+
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Kbd } from "@/components/ui/kbd"
+import { Label } from "@/components/ui/label"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import { Separator } from "@/components/ui/separator"
+import { Textarea } from "@/components/ui/textarea"
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@/components/ui/toggle-group"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
+
+const SAMPLE_NAMES = [
+  "Amara",
+  "Ben",
+  "Chanya",
+  "David",
+  "Emma",
+  "Felix",
+  "Grace",
+  "Hugo",
+  "Ink",
+  "Jay",
+  "Kanya",
+  "Leo",
+  "Mali",
+  "Nina",
+  "Oscar",
+  "Ploy",
+]
+
+// Fun team names (colour + animal), enough for 12 groups; groups beyond
+// that fall back to "Group N".
+const FUN_TEAM_NAMES = [
+  "Red Pandas",
+  "Blue Whales",
+  "Golden Eagles",
+  "Green Turtles",
+  "Purple Owls",
+  "Silver Foxes",
+  "Orange Tigers",
+  "Pink Dolphins",
+  "Black Bears",
+  "White Wolves",
+  "Gold Lions",
+  "Teal Penguins",
+]
+
+type SplitMode = "count" | "size"
+type TeamStyle = "fun" | "plain"
+
+interface GroupResult {
+  groups: string[][]
+  titles: string[]
+}
+
+// Same parsing as FairPick: trim each line, drop blanks, and
+// de-duplicate case-insensitively (first spelling wins).
+function parseNames(text: string): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  text.split(/\r?\n/).forEach((line) => {
+    const n = line.trim()
+    if (n && !seen.has(n.toLowerCase())) {
+      seen.add(n.toLowerCase())
+      out.push(n)
+    }
+  })
+  return out
+}
+
+// Keep-apart pairs: one pair per line, "Ben + Jay" or "Ben, Jay".
+// Names are matched against the class list case-insensitively and the
+// list spelling wins. Pairs naming someone who is not on the list are
+// dropped, and the unknown names are reported so the teacher hears
+// about them (feedback instead of silence).
+function parseKeepApart(
+  text: string,
+  names: string[]
+): { pairs: [string, string][]; ignored: string[] } {
+  const byLower = new Map(names.map((n) => [n.toLowerCase(), n]))
+  const pairs: [string, string][] = []
+  const ignored: string[] = []
+  const ignoredSeen = new Set<string>()
+  const pairSeen = new Set<string>()
+  text.split(/\r?\n/).forEach((line) => {
+    const parts = line
+      .split(/[+,]/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    if (parts.length !== 2) return
+    const [a, b] = parts
+    const ca = byLower.get(a.toLowerCase())
+    const cb = byLower.get(b.toLowerCase())
+    if (!ca && !ignoredSeen.has(a.toLowerCase())) {
+      ignoredSeen.add(a.toLowerCase())
+      ignored.push(a)
+    }
+    if (!cb && !ignoredSeen.has(b.toLowerCase())) {
+      ignoredSeen.add(b.toLowerCase())
+      ignored.push(b)
+    }
+    if (!ca || !cb || ca === cb) return
+    const key = [ca.toLowerCase(), cb.toLowerCase()].sort().join("|")
+    if (pairSeen.has(key)) return
+    pairSeen.add(key)
+    pairs.push([ca, cb])
+  })
+  return { pairs, ignored }
+}
+
+function shuffleNames(names: string[]): string[] {
+  const a = [...names]
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    const tmp = a[i]
+    a[i] = a[j]
+    a[j] = tmp
+  }
+  return a
+}
+
+// Deal a shuffled list round-robin into groupCount groups. Sizes come
+// out balanced by construction: they never differ by more than 1.
+function deal(names: string[], groupCount: number): string[][] {
+  const groups: string[][] = Array.from({ length: groupCount }, () => [])
+  shuffleNames(names).forEach((n, i) => {
+    groups[i % groupCount].push(n)
+  })
+  return groups
+}
+
+function findViolations(
+  groups: string[][],
+  pairs: [string, string][]
+): [string, string][] {
+  const where = new Map<string, number>()
+  groups.forEach((g, gi) => g.forEach((m) => where.set(m, gi)))
+  return pairs.filter(([a, b]) => where.get(a) === where.get(b))
+}
+
+// Saved lists are session-only (same rule as FairPick since v3.1.0):
+// they live in React state and are never written to localStorage, so a
+// page reload wipes them. The app removes the groupgrid_lists key on
+// load defensively (see the effect in App).
+
+// groupgrid_draft shape: the raw textarea text (a plain string, not JSON).
+function initialDraft(): string {
+  try {
+    return localStorage.getItem("groupgrid_draft") ?? ""
+  } catch {
+    return ""
+  }
+}
+
+const studentWord = (count: number) => (count === 1 ? "student" : "students")
+
+export default function App() {
+  const [draft, setDraft] = useState<string>(initialDraft)
+  const [listFeedback, setListFeedback] = useState("")
+  const [listName, setListName] = useState("")
+  const [selectedList, setSelectedList] = useState("")
+  // Session-only saved lists: list name -> raw list text, in memory only.
+  const [lists, setLists] = useState<Record<string, string>>({})
+  const [mode, setMode] = useState<SplitMode>("count")
+  const [valueText, setValueText] = useState("4")
+  const [keepApartText, setKeepApartText] = useState("")
+  const [teamStyle, setTeamStyle] = useState<TeamStyle>("fun")
+  const [result, setResult] = useState<GroupResult | null>(null)
+  const [settingsFeedback, setSettingsFeedback] = useState("")
+  const [srStatus, setSrStatus] = useState("")
+
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const listNameRef = useRef<HTMLInputElement>(null)
+  const valueRef = useRef<HTMLInputElement>(null)
+
+  const names = useMemo(() => parseNames(draft), [draft])
+  const savedLists = useMemo(() => Object.keys(lists), [lists])
+
+  // Saved lists are never persisted; remove the key defensively so no
+  // older or stray data can survive under it.
+  useEffect(() => {
+    try {
+      localStorage.removeItem("groupgrid_lists")
+    } catch {
+      /* storage unavailable */
+    }
+  }, [])
+
+  // Persist the draft only, as a raw string. Skipped on first render so
+  // stored data is only rewritten after a real change (same as FairPick).
+  const firstPersist = useRef(true)
+  useEffect(() => {
+    if (firstPersist.current) {
+      firstPersist.current = false
+      return
+    }
+    try {
+      localStorage.setItem("groupgrid_draft", draft)
+    } catch {
+      /* storage unavailable */
+    }
+  }, [draft])
+
+  const toggleFullscreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else if (document.documentElement.requestFullscreen)
+      void document.documentElement.requestFullscreen()
+  }
+
+  const canFullscreen =
+    typeof document !== "undefined" &&
+    !!document.documentElement.requestFullscreen
+
+  // Keyboard: F toggles fullscreen (the only custom key). Inert while
+  // typing in an input, textarea or select, and on combobox triggers —
+  // the same guards as FairPick. toggleFullscreen touches no state, so
+  // the first-render closure captured here stays correct.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (
+        t.tagName === "INPUT" ||
+        t.tagName === "TEXTAREA" ||
+        t.tagName === "SELECT"
+      )
+        return
+      if (t.closest && t.closest('[role="combobox"]')) return
+      if (e.key === "f" || e.key === "F") toggleFullscreen()
+    }
+    document.addEventListener("keydown", onKey)
+    return () => document.removeEventListener("keydown", onKey)
+  }, [])
+
+  const handleDraftChange = (value: string) => {
+    setDraft(value)
+    // Groups on screen were made from the previous list; clear them so
+    // stale groups never sit next to a different class list.
+    setResult(null)
+  }
+
+  const focusSavedLists = () => {
+    document.getElementById("saved-lists-select")?.focus()
+  }
+
+  const saveList = () => {
+    const name = listName.trim()
+    if (!name) {
+      setListFeedback("Give the list a name first, then press Save list")
+      setSrStatus("Give the list a name first")
+      listNameRef.current?.focus()
+      return
+    }
+    if (names.length === 0) {
+      setListFeedback("Add some names first, then save the list")
+      textareaRef.current?.focus()
+      return
+    }
+    setLists((prev) => ({ ...prev, [name]: draft }))
+    setSelectedList(name)
+    setListFeedback("List saved — kept only until you reload this page.")
+    setSrStatus(`List saved: ${name}`)
+  }
+
+  const loadList = () => {
+    const name = selectedList
+    if (!name) {
+      setListFeedback("Choose a saved list first")
+      focusSavedLists()
+      return
+    }
+    const text = lists[name]
+    if (text != null) {
+      setDraft(text)
+      setListName(name)
+      setResult(null)
+      setListFeedback(`Loaded “${name}” — ${parseNames(text).length} names`)
+      setSrStatus(`List loaded: ${name}`)
+    }
+  }
+
+  const deleteList = () => {
+    const name = selectedList
+    if (!name) {
+      setListFeedback("Choose a saved list first")
+      focusSavedLists()
+      return
+    }
+    setLists((prev) => {
+      const next = { ...prev }
+      delete next[name]
+      return next
+    })
+    setSelectedList("")
+    setListFeedback(`Deleted “${name}”`)
+    setSrStatus(`List deleted: ${name}`)
+  }
+
+  const loadSample = () => {
+    setDraft(SAMPLE_NAMES.join("\n"))
+    setResult(null)
+    setListFeedback("Sample class loaded — 16 names")
+    setSrStatus("Sample class loaded, 16 names")
+  }
+
+  const clearList = () => {
+    setDraft("")
+    setResult(null)
+    setListFeedback("List cleared")
+  }
+
+  // The live plan line under the number field.
+  const value = parseInt(valueText, 10)
+  const helperText = (() => {
+    const n = names.length
+    if (n === 0) return "Add your class list to see the plan."
+    if (Number.isNaN(value) || value < 1)
+      return "Enter a number to see the plan."
+    if (mode === "count") {
+      const g = Math.min(value, n)
+      const base = Math.floor(n / g)
+      const rem = n % g
+      return rem === 0
+        ? `${n} ${studentWord(n)} in ${g} ${g === 1 ? "group" : "groups"} of ${base}`
+        : `${n} ${studentWord(n)} in ${g} groups of ${base} or ${base + 1}`
+    }
+    const g = Math.ceil(n / value)
+    return `${n} ${studentWord(n)} at ${value} per group makes ${g} ${
+      g === 1 ? "group" : "groups"
+    }`
+  })()
+
+  const makeGroups = () => {
+    const currentNames = names
+    const n = currentNames.length
+    if (n < 2) {
+      setSettingsFeedback("Add at least 2 names to make groups.")
+      setSrStatus("Add at least 2 names to make groups")
+      textareaRef.current?.focus()
+      return
+    }
+    if (Number.isNaN(value) || value < 1) {
+      setSettingsFeedback(
+        mode === "count"
+          ? "Enter a number of groups (1 or more)."
+          : "Enter a group size (2 or more)."
+      )
+      setSrStatus("Enter a number first")
+      valueRef.current?.focus()
+      return
+    }
+
+    let groupCount: number
+    let clamped = false
+    if (mode === "count") {
+      groupCount = Math.min(value, n)
+      clamped = value > n
+    } else {
+      if (value === 1) {
+        setSettingsFeedback(
+          "1 per group puts everyone on their own. Try 2 or more per group."
+        )
+        setSrStatus("Group size of 1 does not make groups")
+        valueRef.current?.focus()
+        return
+      }
+      if (value >= n) {
+        setSettingsFeedback(
+          `${value} per group is the whole class in one group. Try a smaller number per group.`
+        )
+        setSrStatus("That group size makes one group")
+        valueRef.current?.focus()
+        return
+      }
+      groupCount = Math.ceil(n / value)
+    }
+
+    const { pairs, ignored } = parseKeepApart(keepApartText, currentNames)
+
+    // Deal, then check the keep-apart pairs. If a pair lands together,
+    // reshuffle and re-deal (up to 200 attempts) and keep the attempt
+    // with the fewest violations.
+    let best = deal(currentNames, groupCount)
+    let bestViolations = findViolations(best, pairs)
+    for (let attempt = 1; attempt < 200 && bestViolations.length > 0; attempt++) {
+      const candidate = deal(currentNames, groupCount)
+      const violations = findViolations(candidate, pairs)
+      if (violations.length < bestViolations.length) {
+        best = candidate
+        bestViolations = violations
+      }
+    }
+
+    const titles = best.map((_, i) =>
+      teamStyle === "fun" ? (FUN_TEAM_NAMES[i] ?? `Group ${i + 1}`) : `Group ${i + 1}`
+    )
+    setResult({ groups: best, titles })
+
+    const parts: string[] = []
+    if (bestViolations.length > 0) {
+      parts.push(
+        `Made the groups, but could not keep apart: ${bestViolations
+          .map(([a, b]) => `${a} + ${b}`)
+          .join(", ")}.`
+      )
+    } else {
+      parts.push("Groups made. Press Reshuffle for a new mix.")
+    }
+    if (clamped) {
+      parts.push(`Only ${n} ${studentWord(n)}, so that is ${n} groups of 1.`)
+    }
+    if (ignored.length > 0) {
+      parts.push(
+        `Ignored keep-apart names not in the list: ${ignored.join(", ")}.`
+      )
+    }
+    setSettingsFeedback(parts.join(" "))
+
+    const sizes = best.map((g) => g.length)
+    const lo = Math.min(...sizes)
+    const hi = Math.max(...sizes)
+    setSrStatus(
+      lo === hi
+        ? `Groups made: ${best.length} groups of ${lo}`
+        : `Groups made: ${best.length} groups of ${lo} or ${hi}`
+    )
+  }
+
+  const printGroups = () => {
+    window.print()
+  }
+
+  const studentCountText = `${names.length} ${studentWord(names.length)}`
+
+  return (
+    <TooltipProvider>
+      <div className="flex min-h-svh flex-col items-center bg-background px-4 py-3 text-foreground">
+        <header className="flex w-[90%] shrink-0 flex-col items-center gap-1 text-center print:hidden">
+          <Badge variant="secondary">Teacher Tools</Badge>
+          <h1 className="text-2xl font-bold tracking-tight">GroupGrid</h1>
+          <p className="max-w-xl text-xs text-muted-foreground [@media(max-height:720px)]:hidden">
+            Random student groups, balanced and fair, with keep-apart rules
+            for students who work better apart.
+          </p>
+        </header>
+
+        <main className="flex w-full flex-1 justify-center pt-3">
+          <Card className="flex w-[90%] flex-col gap-2 py-3">
+            <CardHeader className="print:hidden">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex flex-col gap-1.5">
+                  <CardTitle>Group maker</CardTitle>
+                  <CardDescription className="[@media(max-height:720px)]:hidden">
+                    Add your class list, choose how to split it, and GroupGrid
+                    deals everyone into balanced groups.
+                  </CardDescription>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Dialog>
+                    <DialogTrigger asChild>
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        aria-label="How to use GroupGrid"
+                      >
+                        <Info />
+                      </Button>
+                    </DialogTrigger>
+                    <DialogContent>
+                      <DialogHeader>
+                        <DialogTitle>How to use</DialogTitle>
+                        <DialogDescription>
+                          GroupGrid in four steps.
+                        </DialogDescription>
+                      </DialogHeader>
+                      <ol className="list-decimal space-y-2 pl-5 text-sm">
+                        <li>
+                          Paste your class list — one name per line — or tap
+                          Try a sample class.
+                        </li>
+                        <li>
+                          Choose how to split the class: a number of groups,
+                          or a number of students per group.
+                        </li>
+                        <li>
+                          Add keep-apart pairs (one per line, like Ben + Jay)
+                          for students who work better apart, then press Make
+                          groups.
+                        </li>
+                        <li>
+                          Press Reshuffle for a new mix, or Print groups for a
+                          clean paper copy. Saved lists are kept only until
+                          you reload this page — the list you type is still
+                          saved automatically in this browser.
+                        </li>
+                      </ol>
+                      <Separator />
+                      <div className="flex flex-col gap-2 text-sm text-muted-foreground">
+                        <span className="flex items-center gap-2">
+                          <Kbd>F</Kbd> Fullscreen
+                        </span>
+                      </div>
+                    </DialogContent>
+                  </Dialog>
+
+                  {canFullscreen && (
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="outline"
+                          size="icon"
+                          onClick={toggleFullscreen}
+                          aria-label="Fullscreen"
+                        >
+                          <Maximize />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent>Fullscreen</TooltipContent>
+                    </Tooltip>
+                  )}
+                </div>
+              </div>
+            </CardHeader>
+
+            <CardContent className="flex w-full flex-col gap-4 pt-1">
+              {/* Row 1 — class list (left) and group settings (right)
+                  side by side on md+, stacked on mobile */}
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 print:hidden">
+                <section
+                  aria-label="Your class list"
+                  className="flex min-h-[420px] flex-col gap-1.5 rounded-xl border p-4 text-left md:min-h-0"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-base font-semibold text-foreground">
+                      Your class list
+                    </Label>
+                    <Badge variant="secondary" className="shrink-0">
+                      {studentCountText}
+                    </Badge>
+                  </div>
+                  <p className="text-sm text-muted-foreground [@media(max-height:760px)]:hidden">
+                    One name per line. Saved automatically in this browser —
+                    no account needed.
+                  </p>
+                  <Textarea
+                    ref={textareaRef}
+                    value={draft}
+                    onChange={(e) => handleDraftChange(e.target.value)}
+                    placeholder={"Amara\nBen\nChanya\nDavid\n…"}
+                    aria-label="Class list, one name per line"
+                    className="min-h-56 flex-1 resize-none field-sizing-fixed"
+                  />
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <Input
+                      ref={listNameRef}
+                      value={listName}
+                      onChange={(e) => setListName(e.target.value)}
+                      placeholder="List name (e.g. Year 5A)"
+                      aria-label="List name"
+                      className="h-10 min-w-36 flex-1"
+                    />
+                    <Button
+                      variant="secondary"
+                      className="h-10 w-24"
+                      onClick={saveList}
+                    >
+                      Save list
+                    </Button>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <Select
+                      value={selectedList}
+                      onValueChange={setSelectedList}
+                    >
+                      <SelectTrigger
+                        id="saved-lists-select"
+                        aria-label="Saved lists"
+                        className="h-10 min-w-36 flex-1"
+                      >
+                        <SelectValue placeholder="Saved lists…" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {savedLists.map((name) => (
+                          <SelectItem key={name} value={name}>
+                            {name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      variant="outline"
+                      className="h-10 w-20"
+                      onClick={loadList}
+                    >
+                      Load
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="h-10 w-20"
+                      onClick={deleteList}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <Button variant="outline" className="h-10" onClick={loadSample}>
+                      Try a sample class
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="h-10 w-20"
+                      onClick={clearList}
+                    >
+                      Clear
+                    </Button>
+                    <p className="flex h-5 min-w-24 flex-1 items-center overflow-hidden text-sm whitespace-nowrap text-muted-foreground">
+                      {listFeedback || "\u00A0"}
+                    </p>
+                  </div>
+                </section>
+
+                <section
+                  aria-label="Group settings"
+                  className="flex flex-col gap-3 rounded-xl border p-4 text-left"
+                >
+                  <div className="flex flex-col gap-1.5">
+                    <Label className="text-base font-semibold text-foreground">
+                      Group settings
+                    </Label>
+                    <p className="text-sm text-muted-foreground [@media(max-height:760px)]:hidden">
+                      Choose how to split the class, then press Make groups.
+                      Group sizes never differ by more than one.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <Label>Split by</Label>
+                    <ToggleGroup
+                      type="single"
+                      variant="outline"
+                      spacing={0}
+                      value={mode}
+                      onValueChange={(v) => {
+                        if (v) setMode(v as SplitMode)
+                      }}
+                      aria-label="Split by"
+                    >
+                      <ToggleGroupItem value="count" className="flex-1">
+                        Number of groups
+                      </ToggleGroupItem>
+                      <ToggleGroupItem value="size" className="flex-1">
+                        Students per group
+                      </ToggleGroupItem>
+                    </ToggleGroup>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="group-value">
+                      {mode === "count"
+                        ? "Number of groups"
+                        : "Students per group"}
+                    </Label>
+                    <Input
+                      ref={valueRef}
+                      id="group-value"
+                      type="number"
+                      min={1}
+                      inputMode="numeric"
+                      value={valueText}
+                      onChange={(e) => setValueText(e.target.value)}
+                      className="h-10 w-32"
+                    />
+                    <p className="min-h-5 text-sm text-muted-foreground">
+                      {helperText}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="keep-apart">Keep apart</Label>
+                    <p className="text-sm text-muted-foreground">
+                      Students who should not be in the same group, one pair
+                      per line.
+                    </p>
+                    <Textarea
+                      id="keep-apart"
+                      value={keepApartText}
+                      onChange={(e) => setKeepApartText(e.target.value)}
+                      placeholder={"Ben + Jay\nEmma, Leo"}
+                      aria-label="Keep-apart pairs, one pair per line"
+                      rows={3}
+                      className="resize-none field-sizing-fixed"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="team-names">Team names</Label>
+                    <Select
+                      value={teamStyle}
+                      onValueChange={(v) => setTeamStyle(v as TeamStyle)}
+                    >
+                      <SelectTrigger
+                        id="team-names"
+                        aria-label="Team names"
+                        className="h-10 w-full"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="fun">Fun team names</SelectItem>
+                        <SelectItem value="plain">
+                          Plain (Group 1, 2, 3…)
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5 pt-1">
+                    <Button size="lg" className="w-full" onClick={makeGroups}>
+                      <Users />
+                      Make groups
+                    </Button>
+                    <p className="flex min-h-5 w-full items-center justify-center text-center text-sm text-muted-foreground">
+                      {settingsFeedback || "\u00A0"}
+                    </p>
+                    <div className="sr-only" aria-live="polite">
+                      {srStatus}
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              {/* Row 2 — the groups, full width */}
+              <section
+                aria-label="Your groups"
+                className="flex flex-col gap-3 rounded-xl border p-4 text-left"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Label className="text-base font-semibold text-foreground">
+                      Your groups
+                    </Label>
+                    {result && (
+                      <Badge variant="secondary" className="shrink-0">
+                        {result.groups.length}{" "}
+                        {result.groups.length === 1 ? "group" : "groups"}
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 print:hidden">
+                    <Button
+                      variant="outline"
+                      className="h-10"
+                      onClick={makeGroups}
+                      disabled={!result}
+                    >
+                      <Shuffle />
+                      Reshuffle
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="h-10"
+                      onClick={printGroups}
+                      disabled={!result}
+                    >
+                      <Printer />
+                      Print groups
+                    </Button>
+                  </div>
+                </div>
+
+                {!result ? (
+                  <p className="text-sm text-muted-foreground">
+                    Your groups will appear here. Add your class list, choose
+                    your settings, then press Make groups.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                    {result.groups.map((group, i) => (
+                      <div key={i} className="rounded-xl border p-3">
+                        <div className="flex items-center justify-between gap-2 pb-1.5">
+                          <span className="min-w-0 truncate font-semibold">
+                            {result.titles[i]}
+                          </span>
+                          <Badge variant="secondary" className="shrink-0">
+                            {group.length} {studentWord(group.length)}
+                          </Badge>
+                        </div>
+                        <ul className="flex flex-col gap-0.5 text-sm">
+                          {group.map((member) => (
+                            <li key={member}>{member}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </CardContent>
+
+            <CardFooter className="flex flex-col items-center gap-3 print:hidden">
+              <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-muted-foreground">
+                <span className="flex items-center gap-1.5">
+                  <Kbd>F</Kbd> Fullscreen
+                </span>
+              </div>
+            </CardFooter>
+          </Card>
+        </main>
+
+        <footer className="shrink-0 pt-3 text-center text-xs text-muted-foreground print:hidden">
+          © 2026{" "}
+          <Button
+            variant="link"
+            size="sm"
+            className="h-auto p-0 text-xs"
+            asChild
+          >
+            <a
+              href="https://rayjoshuaa-portfolio.pages.dev"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Ray Joshua
+            </a>
+          </Button>
+          . All rights reserved.
+        </footer>
+      </div>
+    </TooltipProvider>
+  )
+}
