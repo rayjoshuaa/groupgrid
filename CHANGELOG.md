@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.1.0 — print redesigned: formal full-page class groups document
+
+- Printing no longer squeezes the on-screen groups panel into a corner
+  of the page. The screen app is now hidden completely when printing,
+  and a dedicated print-only document prints instead.
+- The printed sheet is a formal document: a centred "Class Groups"
+  title, a subtitle with the student count, group count and today's
+  date, and a dark rule. Groups appear in a two-column grid of boxes
+  with shaded header bands (team name and group size) and numbered
+  member lists. A small footer credits GroupGrid.
+- Page margins are set to 18mm and the header shading is preserved on
+  paper, so a typical class fills the page properly instead of leaving
+  most of it blank. No screen behaviour changed.
+
 ## v1.0.0 — first release
 
 - GroupGrid joins the Teacher Tools family: a random group maker built
