@@ -61,7 +61,7 @@ scroll lock stays removed, as fixed in FairPick v3.2.2). Feedback text
 sits in reserved-height lines so state changes never move the layout.
 There is no custom colour palette and no glassmorphism: `src/index.css`
 is the shadcn-generated theme file (Geist font as shipped by the preset)
-plus a minimal `@media print` body-background reset.
+plus the `@media print` rules for the print document (see Print).
 
 ## Grouping algorithm
 
@@ -88,10 +88,17 @@ plus a minimal `@media print` body-background reset.
 
 ## Print
 
-"Print groups" calls `window.print()`. Tailwind `print:hidden` on the
-page header, the Card header, Row 1, the Reshuffle/Print buttons, the
-Card footer and the page footer leaves only the "Your groups" section
-on paper. `src/index.css` adds only a white body background for print.
+"Print groups" calls `window.print()`. Since v1.1.0 the printout is a
+dedicated print-only document, not the screen UI: the whole screen app
+root carries `print:hidden`, and a sibling section (`hidden
+print:block`, rendered only when groups exist) prints a formal
+full-page "Class Groups" sheet — centred title, a subtitle with the
+student count, group count and today's date, a dark rule, a two-column
+grid of group boxes with shaded header bands and numbered member
+lists, and a one-line footer credit. `src/index.css` carries the print
+rules: an `@page` margin of 18mm, a white body background, and
+`print-color-adjust: exact` on the print section so the header shading
+survives on paper.
 
 ## Behaviour notes
 
