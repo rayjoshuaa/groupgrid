@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.1.1 — card title removed
+
+- Removed the title block at the top-left of the card (Ray's request,
+  applied to all apps): the app name above the card already says it.
+  The how-to and fullscreen buttons stay at the top-right.
+- No other changes.
+
 ## v1.1.0 — print redesigned: formal full-page class groups document
 
 - Printing no longer squeezes the on-screen groups panel into a corner
