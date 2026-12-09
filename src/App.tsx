@@ -1,6 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Info, Maximize, Printer, Shuffle, Users } from "lucide-react"
 
+import { toast } from "sonner"
+
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -28,6 +40,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Separator } from "@/components/ui/separator"
+import { Toaster } from "@/components/ui/sonner"
 import { Textarea } from "@/components/ui/textarea"
 import {
   ToggleGroup,
@@ -187,7 +200,6 @@ const studentWord = (count: number) => (count === 1 ? "student" : "students")
 
 export default function App() {
   const [draft, setDraft] = useState<string>(initialDraft)
-  const [listFeedback, setListFeedback] = useState("")
   const [listName, setListName] = useState("")
   const [selectedList, setSelectedList] = useState("")
   // Session-only saved lists: list name -> raw list text, in memory only.
@@ -197,8 +209,10 @@ export default function App() {
   const [keepApartText, setKeepApartText] = useState("")
   const [teamStyle, setTeamStyle] = useState<TeamStyle>("fun")
   const [result, setResult] = useState<GroupResult | null>(null)
-  const [settingsFeedback, setSettingsFeedback] = useState("")
   const [srStatus, setSrStatus] = useState("")
+  // Decision dialogs (family rule: decisions live in shadcn modals).
+  const [clearOpen, setClearOpen] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const listNameRef = useRef<HTMLInputElement>(null)
@@ -276,26 +290,27 @@ export default function App() {
   const saveList = () => {
     const name = listName.trim()
     if (!name) {
-      setListFeedback("Give the list a name first, then press Save list")
+      toast.warning("Give the list a name first.", { duration: 6000 })
       setSrStatus("Give the list a name first")
       listNameRef.current?.focus()
       return
     }
     if (names.length === 0) {
-      setListFeedback("Add some names first, then save the list")
+      toast.warning("Add some names first.", { duration: 6000 })
+      setSrStatus("Add some names first")
       textareaRef.current?.focus()
       return
     }
     setLists((prev) => ({ ...prev, [name]: draft }))
     setSelectedList(name)
-    setListFeedback("List saved — kept only until you reload this page.")
+    toast.success("List saved.")
     setSrStatus(`List saved: ${name}`)
   }
 
   const loadList = () => {
     const name = selectedList
     if (!name) {
-      setListFeedback("Choose a saved list first")
+      toast.warning("Choose a saved list first.", { duration: 6000 })
       focusSavedLists()
       return
     }
@@ -304,39 +319,49 @@ export default function App() {
       setDraft(text)
       setListName(name)
       setResult(null)
-      setListFeedback(`Loaded “${name}” — ${parseNames(text).length} names`)
+      toast.success("List loaded.")
       setSrStatus(`List loaded: ${name}`)
     }
   }
 
-  const deleteList = () => {
-    const name = selectedList
-    if (!name) {
-      setListFeedback("Choose a saved list first")
+  // Deleting a saved list is a decision: it asks in an AlertDialog
+  // first (see the dialog at the bottom of the tree). Only the saved
+  // copy goes; the names in the box stay.
+  const requestDeleteList = () => {
+    if (!selectedList) {
+      toast.warning("Choose a saved list first.", { duration: 6000 })
       focusSavedLists()
       return
     }
+    setDeleteOpen(true)
+  }
+
+  const confirmDeleteList = () => {
+    const name = selectedList
     setLists((prev) => {
       const next = { ...prev }
       delete next[name]
       return next
     })
     setSelectedList("")
-    setListFeedback(`Deleted “${name}”`)
+    toast.success(`“${name}” deleted.`)
     setSrStatus(`List deleted: ${name}`)
   }
 
   const loadSample = () => {
     setDraft(SAMPLE_NAMES.join("\n"))
     setResult(null)
-    setListFeedback("Sample class loaded — 16 names")
+    toast.success("Sample class loaded.")
     setSrStatus("Sample class loaded, 16 names")
   }
 
-  const clearList = () => {
+  // Clearing is a decision too: the Clear button opens an AlertDialog
+  // and the list is only cleared on confirm.
+  const confirmClearList = () => {
     setDraft("")
     setResult(null)
-    setListFeedback("List cleared")
+    toast.success("List cleared.")
+    setSrStatus("List cleared")
   }
 
   // The live plan line under the number field.
@@ -360,20 +385,23 @@ export default function App() {
     }`
   })()
 
-  const makeGroups = () => {
+  const makeGroups = (reshuffle = false) => {
     const currentNames = names
     const n = currentNames.length
     if (n < 2) {
-      setSettingsFeedback("Add at least 2 names to make groups.")
+      toast.warning("Add at least 2 names to make groups.", {
+        duration: 6000,
+      })
       setSrStatus("Add at least 2 names to make groups")
       textareaRef.current?.focus()
       return
     }
     if (Number.isNaN(value) || value < 1) {
-      setSettingsFeedback(
+      toast.warning(
         mode === "count"
           ? "Enter a number of groups (1 or more)."
-          : "Enter a group size (2 or more)."
+          : "Enter a group size (2 or more).",
+        { duration: 6000 }
       )
       setSrStatus("Enter a number first")
       valueRef.current?.focus()
@@ -387,16 +415,18 @@ export default function App() {
       clamped = value > n
     } else {
       if (value === 1) {
-        setSettingsFeedback(
-          "1 per group puts everyone on their own. Try 2 or more per group."
+        toast.warning(
+          "1 per group puts everyone on their own. Try 2 or more per group.",
+          { duration: 6000 }
         )
         setSrStatus("Group size of 1 does not make groups")
         valueRef.current?.focus()
         return
       }
       if (value >= n) {
-        setSettingsFeedback(
-          `${value} per group is the whole class in one group. Try a smaller number per group.`
+        toast.warning(
+          `${value} per group is the whole class in one group. Try a smaller number per group.`,
+          { duration: 6000 }
         )
         setSrStatus("That group size makes one group")
         valueRef.current?.focus()
@@ -426,33 +456,47 @@ export default function App() {
     )
     setResult({ groups: best, titles })
 
-    const parts: string[] = []
-    if (bestViolations.length > 0) {
-      parts.push(
-        `Made the groups, but could not keep apart: ${bestViolations
-          .map(([a, b]) => `${a} + ${b}`)
-          .join(", ")}.`
-      )
+    // Feedback goes out as toasts (family rule). The honesty rule
+    // stays: a pair that could not be separated is named in a longer
+    // warning toast, never dropped silently.
+    if (reshuffle) {
+      toast("Groups reshuffled.")
     } else {
-      parts.push("Groups made. Press Reshuffle for a new mix.")
+      toast.success("Groups made.")
+    }
+    if (bestViolations.length > 0) {
+      toast.warning(
+        `Could not separate ${bestViolations
+          .map(([a, b]) => `${a} and ${b}`)
+          .join(", ")}.`,
+        { duration: 8000 }
+      )
     }
     if (clamped) {
-      parts.push(`Only ${n} ${studentWord(n)}, so that is ${n} groups of 1.`)
-    }
-    if (ignored.length > 0) {
-      parts.push(
-        `Ignored keep-apart names not in the list: ${ignored.join(", ")}.`
+      toast.warning(
+        `Only ${n} ${studentWord(n)}, so that is ${n} groups of 1.`,
+        { duration: 6000 }
       )
     }
-    setSettingsFeedback(parts.join(" "))
+    if (ignored.length > 0) {
+      toast.warning(`Not in the class list: ${ignored.join(", ")}.`, {
+        duration: 8000,
+      })
+    }
 
     const sizes = best.map((g) => g.length)
     const lo = Math.min(...sizes)
     const hi = Math.max(...sizes)
-    setSrStatus(
+    const madeText =
       lo === hi
         ? `Groups made: ${best.length} groups of ${lo}`
         : `Groups made: ${best.length} groups of ${lo} or ${hi}`
+    setSrStatus(
+      bestViolations.length > 0
+        ? `${madeText}. Could not keep apart: ${bestViolations
+            .map(([a, b]) => `${a} and ${b}`)
+            .join(", ")}`
+        : madeText
     )
   }
 
@@ -627,7 +671,7 @@ export default function App() {
                     <Button
                       variant="outline"
                       className="h-10 w-20"
-                      onClick={deleteList}
+                      onClick={requestDeleteList}
                     >
                       Delete
                     </Button>
@@ -639,13 +683,10 @@ export default function App() {
                     <Button
                       variant="outline"
                       className="h-10 w-20"
-                      onClick={clearList}
+                      onClick={() => setClearOpen(true)}
                     >
                       Clear
                     </Button>
-                    <p className="flex h-5 min-w-24 flex-1 items-center overflow-hidden text-sm whitespace-nowrap text-muted-foreground">
-                      {listFeedback || "\u00A0"}
-                    </p>
                   </div>
                 </section>
 
@@ -745,13 +786,14 @@ export default function App() {
                   </div>
 
                   <div className="flex flex-col gap-1.5 pt-1">
-                    <Button size="lg" className="w-full" onClick={makeGroups}>
+                    <Button
+                      size="lg"
+                      className="w-full"
+                      onClick={() => makeGroups()}
+                    >
                       <Users />
                       Make groups
                     </Button>
-                    <p className="flex min-h-5 w-full items-center justify-center text-center text-sm text-muted-foreground">
-                      {settingsFeedback || "\u00A0"}
-                    </p>
                     <div className="sr-only" aria-live="polite">
                       {srStatus}
                     </div>
@@ -780,7 +822,7 @@ export default function App() {
                     <Button
                       variant="outline"
                       className="h-10"
-                      onClick={makeGroups}
+                      onClick={() => makeGroups(true)}
                       disabled={!result}
                     >
                       <Shuffle />
@@ -911,6 +953,53 @@ export default function App() {
           </p>
         </section>
       )}
+
+      {/* Decision dialogs (family rule: decisions in shadcn modals) */}
+      <AlertDialog open={clearOpen} onOpenChange={setClearOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Clear the class list?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This clears the names and the groups you made. Saved lists
+              stay.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={confirmClearList}
+            >
+              Clear list
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Delete the saved list “{selectedList}”?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes the saved copy only. The names in the box stay
+              as they are.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={confirmDeleteList}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <Toaster position="bottom-right" />
     </TooltipProvider>
   )
 }
