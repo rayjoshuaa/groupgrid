@@ -81,7 +81,7 @@ plus the `@media print` rules for the print document (see Print).
   violations. If the best attempt still has violations, the groups are
   shown and the settings feedback line names the pair(s) that could not
   be separated. Pairs naming students who are not on the list are
-  ignored, and the unknown names are named in the feedback line.
+  ignored, and the unknown names are named in a warning toast.
 - Team names: 12 fun colour + animal names; groups beyond 12 (or the
   "Plain" style) are titled "Group N".
 - Reshuffle simply runs the same make-groups routine again.
@@ -102,12 +102,17 @@ survives on paper.
 
 ## Behaviour notes
 
-- **Feedback instead of silence** — making groups with fewer than 2
-  names, an empty/invalid number, a group size of 1, or a group size
-  that swallows the whole class explains itself in the reserved
-  settings feedback line and focuses the field that needs attention;
-  list actions do the same in the class list panel (same wording
-  patterns as FairPick)
+- **Feedback instead of silence** — since v1.1.2, feedback is Sonner
+  toasts (bottom-right, `<Toaster position="bottom-right" />`), not
+  reserved feedback lines: making groups with fewer than 2 names, an
+  empty/invalid number, a group size of 1, or a group size that
+  swallows the whole class explains itself in a warning toast (~6s;
+  keep-apart problems ~8s) and focuses the field that needs attention;
+  list actions toast the same way. Destructive decisions (Clear list,
+  Delete saved list) ask first in a shadcn `AlertDialog`. The sr-only
+  aria-live announcements are unchanged. Toasts are hidden when
+  printing (a `[data-sonner-toaster]` rule in the print CSS), so the
+  printed sheet is unaffected
 - **Class list editor** — one name per line; the draft is saved
   automatically; editing the list clears any groups on screen (they
   were made from the previous list), as do Load, Sample and Clear
