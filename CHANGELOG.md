@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.1.3 — standard spacing pass
+
+- Spacing aligned to the family standard: field labels now sit 8px
+  above their inputs (Split by, number, Keep apart, Team names), the
+  class-list panel uses the same 12px rhythm as the other panels,
+  button groups (Load/Delete, sample/Clear, Reshuffle/Print) use 12px
+  gaps, the groups header separates its two groups by 24px, and group
+  card titles sit 12px above their member lists. No behaviour changes;
+  the printed Class Groups sheet is unchanged.
+
 ## v1.1.2 — modals for decisions, toasts for alerts
 
 - All feedback now appears as small toast messages in the bottom-right
