@@ -602,20 +602,22 @@ export default function App() {
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2 print:hidden">
                 <section
                   aria-label="Your class list"
-                  className="flex min-h-[420px] flex-col gap-1.5 rounded-xl border p-4 text-left md:min-h-0"
+                  className="flex min-h-[420px] flex-col gap-3 rounded-xl border p-4 text-left md:min-h-0"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <Label className="text-base font-semibold text-foreground">
-                      Your class list
-                    </Label>
-                    <Badge variant="secondary" className="shrink-0">
-                      {studentCountText}
-                    </Badge>
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label className="text-base font-semibold text-foreground">
+                        Your class list
+                      </Label>
+                      <Badge variant="secondary" className="shrink-0">
+                        {studentCountText}
+                      </Badge>
+                    </div>
+                    <p className="text-sm text-muted-foreground [@media(max-height:760px)]:hidden">
+                      One name per line. Saved automatically in this browser —
+                      no account needed.
+                    </p>
                   </div>
-                  <p className="text-sm text-muted-foreground [@media(max-height:760px)]:hidden">
-                    One name per line. Saved automatically in this browser —
-                    no account needed.
-                  </p>
                   <Textarea
                     ref={textareaRef}
                     value={draft}
@@ -641,7 +643,7 @@ export default function App() {
                       Save list
                     </Button>
                   </div>
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-3">
                     <Select
                       value={selectedList}
                       onValueChange={setSelectedList}
@@ -676,7 +678,7 @@ export default function App() {
                       Delete
                     </Button>
                   </div>
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-3">
                     <Button variant="outline" className="h-10" onClick={loadSample}>
                       Try a sample class
                     </Button>
@@ -704,7 +706,7 @@ export default function App() {
                     </p>
                   </div>
 
-                  <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-col gap-2">
                     <Label>Split by</Label>
                     <ToggleGroup
                       type="single"
@@ -725,7 +727,7 @@ export default function App() {
                     </ToggleGroup>
                   </div>
 
-                  <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-col gap-2">
                     <Label htmlFor="group-value">
                       {mode === "count"
                         ? "Number of groups"
@@ -746,7 +748,7 @@ export default function App() {
                     </p>
                   </div>
 
-                  <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-col gap-2">
                     <Label htmlFor="keep-apart">Keep apart</Label>
                     <p className="text-sm text-muted-foreground">
                       Students who should not be in the same group, one pair
@@ -763,7 +765,7 @@ export default function App() {
                     />
                   </div>
 
-                  <div className="flex flex-col gap-1.5">
+                  <div className="flex flex-col gap-2">
                     <Label htmlFor="team-names">Team names</Label>
                     <Select
                       value={teamStyle}
@@ -806,7 +808,7 @@ export default function App() {
                 aria-label="Your groups"
                 className="flex flex-col gap-3 rounded-xl border p-4 text-left"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-6">
                   <div className="flex items-center gap-2">
                     <Label className="text-base font-semibold text-foreground">
                       Your groups
@@ -818,7 +820,7 @@ export default function App() {
                       </Badge>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 print:hidden">
+                  <div className="flex items-center gap-3 print:hidden">
                     <Button
                       variant="outline"
                       className="h-10"
@@ -849,7 +851,7 @@ export default function App() {
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                     {result.groups.map((group, i) => (
                       <div key={i} className="rounded-xl border p-3">
-                        <div className="flex items-center justify-between gap-2 pb-1.5">
+                        <div className="flex items-center justify-between gap-2 pb-3">
                           <span className="min-w-0 truncate font-semibold">
                             {result.titles[i]}
                           </span>
