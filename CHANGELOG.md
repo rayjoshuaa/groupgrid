@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.1.2 — modals for decisions, toasts for alerts
+
+- All feedback now appears as small toast messages in the bottom-right
+  corner that disappear on their own (Sonner): "Groups made.",
+  "Groups reshuffled.", "List saved.", "List loaded.",
+  "Sample class loaded.", "List cleared." Problems stay longer: a
+  keep-apart pair that could not be separated is still named, now in a
+  warning toast ("Could not separate Ben and Jay."), as are keep-apart
+  names that are not on the list and input problems like too few names.
+  The old feedback lines under the panels are gone; screen-reader
+  announcements work as before.
+- Clearing the class list and deleting a saved list now ask first in a
+  proper dialog (shadcn AlertDialog) with Cancel and a clear action
+  button, instead of happening the moment the button is pressed.
+- Printing is unchanged: Print groups still prints only the formal
+  Class Groups sheet, and toasts never appear on paper.
+
 ## v1.1.1 — card title removed
 
 - Removed the title block at the top-left of the card (Ray's request,

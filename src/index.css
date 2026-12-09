@@ -163,4 +163,9 @@
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+  /* Toasts render in a portal at body level, outside the print:hidden
+     screen root — keep them off the printed sheet. */
+  [data-sonner-toaster] {
+    display: none !important;
+  }
 }
